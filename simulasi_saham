@@ -1,0 +1,156 @@
+import tkinter as tk
+import random
+import json
+import os
+import time
+
+SAVE_FILE = "data_saham_v11.json"
+
+class SahamApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Trader Pro v22 - GOD MODE")
+        self.root.geometry("480x850")
+        self.root.configure(bg="#ffffff")
+        
+        self.load_data()
+        self.ui_elements = {}
+        
+        # --- HEADER (FIXED) ---
+        self.header = tk.Frame(root, bg="#ffffff", pady=10)
+        self.header.pack(fill="x")
+        self.label_cash = tk.Label(self.header, text="", font=("Arial", 14, "bold"), fg="#2e7d32", bg="#ffffff")
+        self.label_cash.pack()
+
+        # --- SCROLL ENGINE (LIGHTWEIGHT) ---
+        self.container = tk.Frame(root, bg="#f8f9fa")
+        self.container.pack(fill="both", expand=True)
+        
+        self.canvas = tk.Canvas(self.container, bg="#f8f9fa", highlightthickness=0)
+        self.scroll_frame = tk.Frame(self.canvas, bg="#f8f9fa")
+        
+        # Super responsive scroll binding
+        self.canvas.bind("<Button-1>", lambda e: self.canvas.scan_mark(e.x, e.y))
+        self.canvas.bind("<B1-Motion>", lambda e: self.canvas.scan_dragto(e.x, e.y, gain=1))
+        
+        self.canvas_window = self.canvas.create_window((0, 0), window=self.scroll_frame, anchor="nw")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        
+        self.scroll_frame.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfig(self.canvas_window, width=e.width))
+
+        # --- BOTTOM PANEL (IPO) ---
+        self.bottom = tk.Frame(root, bg="#2d3436", pady=10)
+        self.bottom.pack(fill="x")
+        
+        self.ent_name = tk.Entry(self.bottom, width=10, font=("Arial", 12))
+        self.ent_name.pack(side="left", padx=5)
+        self.ent_qty = tk.Entry(self.bottom, width=10, font=("Arial", 12))
+        self.ent_qty.pack(side="left", padx=5)
+        
+        tk.Button(self.bottom, text="IPO", command=self.rilis_ipo, bg="#8e44ad", fg="white", font=("Arial", 10, "bold")).pack(side="right", padx=10)
+
+        self.refresh_market_list()
+        self.worker_loop() # Jantung aplikasi
+
+    def load_data(self):
+        try:
+            if os.path.exists(SAVE_FILE):
+                with open(SAVE_FILE, "r") as f:
+                    data = json.load(f)
+                    self.cash = data.get("cash", 1000000)
+                    self.stocks = data.get("stocks", {"BTC": {"price": 50000, "owned": 0, "avg_price": 0}})
+            else:
+                self.cash, self.stocks = 1000000, {"BTC": {"price": 50000, "owned": 0, "avg_price": 0}}
+        except:
+            self.cash, self.stocks = 1000000, {"BTC": {"price": 50000, "owned": 0, "avg_price": 0}}
+
+    def refresh_market_list(self):
+        for w in self.scroll_frame.winfo_children(): w.destroy()
+        self.ui_elements = {}
+        
+        for name in sorted(self.stocks.keys(), key=lambda x: (x != "BTC", x)):
+            box = tk.Frame(self.scroll_frame, bg="white", bd=1, relief="groove")
+            box.pack(fill="x", pady=2, padx=5)
+            
+            # Biar kotak bisa di-scroll
+            box.bind("<Button-1>", lambda e: self.canvas.scan_mark(e.x, e.y))
+            box.bind("<B1-Motion>", lambda e: self.canvas.scan_dragto(e.x, e.y, gain=1))
+
+            l_info = tk.Label(box, text="", font=("Arial", 10, "bold"), bg="white", anchor="w")
+            l_info.pack(fill="x", padx=10, pady=5)
+            
+            l_pl = tk.Label(box, text="", font=("Arial", 9), bg="white", anchor="w")
+            l_pl.pack(fill="x", padx=10)
+
+            btn_f = tk.Frame(box, bg="white")
+            btn_f.pack(fill="x", pady=5)
+            
+            tk.Button(btn_f, text="BELI", command=lambda n=name: self.trade(n, "B"), bg="#55efc4", width=10).pack(side="left", padx=5, expand=True, fill="x")
+            tk.Button(btn_f, text="JUAL", command=lambda n=name: self.trade(n, "S"), bg="#ff7675", width=10).pack(side="left", padx=5, expand=True, fill="x")
+            
+            txt = "PUMP" if name == "BTC" else "RUPS"
+            tk.Button(btn_f, text=txt, command=lambda n=name: self.boost(n), bg="#fdcb6e", width=10).pack(side="left", padx=5, expand=True, fill="x")
+            
+            self.ui_elements[name] = {"info": l_info, "pl": l_pl}
+            
+        tk.Frame(self.scroll_frame, height=400, bg="#f8f9fa").pack() # Spacer Umbrella
+
+    def worker_loop(self):
+        # 1. Update Harga (Logic)
+        for s in self.stocks:
+            vol = 0.03 if s == "BTC" else 0.01
+            self.stocks[s]["price"] = max(10, int(self.stocks[s]["price"] * (1 + random.uniform(-vol, vol))))
+
+        # 2. Update UI (Hanya teks yang diganti, bukan widgetnya)
+        triliun = self.cash / 1e12
+        self.label_cash.config(text=f"Uang: Rp{self.cash:,}\n({triliun:.2f} Triliun)")
+        
+        for s, ui in self.ui_elements.items():
+            st = self.stocks[s]
+            ui["info"].config(text=f"{s}: Rp{st['price']:,} | Lot: {st['owned']}")
+            p = (st["price"] - st["avg_price"]) * st["owned"]
+            if st["owned"] > 0:
+                ui["pl"].config(text=f"Profit: {'+' if p>=0 else ''}{int(p):,}", fg="#00b894" if p>=0 else "#d63031")
+            else:
+                ui["pl"].config(text="No Position", fg="grey")
+        
+        self.save_data()
+        self.root.after(800, self.worker_loop) # Speed stabil di 0.8 detik
+
+    def trade(self, n, mode):
+        p = self.stocks[n]["price"]
+        q = 100 if n != "BTC" else 1
+        if mode == "B" and self.cash >= p * q:
+            s = self.stocks[n]
+            s["avg_price"] = ((s["owned"] * s["avg_price"]) + (p * q)) / (s["owned"] + q)
+            s["owned"] += q
+            self.cash -= p * q
+        elif mode == "S" and self.stocks[n]["owned"] >= q:
+            self.stocks[n]["owned"] -= q
+            self.cash += p * q
+
+    def boost(self, n):
+        cost = int(self.cash * 0.01) # Biaya 1% dari total saldo
+        if self.cash >= cost:
+            self.cash -= cost
+            mul = random.uniform(1.2, 1.5) if n == "BTC" else random.uniform(1.05, 1.15)
+            self.stocks[n]["price"] = int(self.stocks[n]["price"] * mul)
+
+    def rilis_ipo(self):
+        name = self.ent_name.get().upper().strip()
+        try:
+            qty = int(self.ent_qty.get())
+            if name and name not in self.stocks:
+                self.stocks[name] = {"price": 1000, "owned": qty, "avg_price": 1000}
+                self.refresh_market_list()
+        except: pass
+
+    def save_data(self):
+        with open(SAVE_FILE, "w") as f:
+            json.dump({"cash": self.cash, "stocks": self.stocks}, f)
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = SahamApp(root)
+    root.mainloop()
